@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS addresses (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- ---------------------------------------------------------------------
--- aquaculture_farms  (unchanged from your ERD)
+-- aquaculture_farms (with optional farm map coordinates)
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS aquaculture_farms (
   farm_id       INT AUTO_INCREMENT PRIMARY KEY,
@@ -115,6 +115,8 @@ CREATE TABLE IF NOT EXISTS aquaculture_farms (
   province      VARCHAR(100) DEFAULT NULL,
   zip_code      VARCHAR(10) DEFAULT NULL,
   location      TEXT DEFAULT NULL,
+  latitude      DECIMAL(10,7) DEFAULT NULL,
+  longitude     DECIMAL(10,7) DEFAULT NULL,
   created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   KEY fk_aquaculture_farms_owner (owner_id),

@@ -9,6 +9,7 @@
     "start": "node index.js",
     "create:superadmin": "node create-superadmin.js",
     "import:data": "node scripts/import-firestore-json.js",
+    "migrate:farm-coordinates": "node scripts/run_sql.js migrations/005_farm_coordinates.sql",
     "migrate:ml": "node scripts/run_sql.js migrations/004_ml_results.sql",
     "rollback:ml": "node scripts/run_sql.js migrations/004_ml_results_rollback.sql"
   },

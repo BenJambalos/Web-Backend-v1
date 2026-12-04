@@ -145,8 +145,9 @@ restoring each account's previous status.
 Website features that require storage not present in the supplied schema (for example online
 presence tracking and queued email delivery) are left disabled rather than creating extra tables.
 The website's supported farms, ponds, devices, readings, alerts, account, and audit-log APIs map
-to the supplied schema. Fields not represented by that schema (such as farm map latitude/longitude)
-are not persisted by these APIs.
+to the supplied schema. Farm map coordinates are stored as nullable latitude/longitude fields;
+existing databases need to run `npm run migrate:farm-coordinates` from `backend/` before using
+farm location editing.
 
 ## ML forecasts and risk results
 

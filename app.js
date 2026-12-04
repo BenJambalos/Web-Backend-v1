@@ -12,6 +12,7 @@ import {
   disableActiveBfarAdmins,
 } from "./adminAccounts.js";
 import { auditValuesEqual, formatAuditChanges } from "./auditDescriptions.js";
+import { normalizeFarmCoordinates } from "./farmCoordinates.js";
 import { sendPasswordResetEmail } from "./mail.js";
 import { createPasswordResetUrl } from "./passwordResetUrl.js";
 import cors from "cors";
@@ -505,7 +506,7 @@ async function collectionData(name){
  }
  if(name==="farms"){
   const {rows}=await pool.query(`SELECT f.*,a.account_id,a.username,p.first_name,p.last_name FROM aquaculture_farms f JOIN accounts a ON a.account_id=f.owner_id LEFT JOIN user_profiles p ON p.account_id=a.account_id ORDER BY f.farm_id`);
-  return rows.map(r=>({id:String(r.farm_id),farmId:r.farm_id,farmName:r.farm_name,name:r.farm_name,ownerId:String(r.owner_id),owner:[r.first_name,r.last_name].filter(Boolean).join(" "),location:r.location||[r.street,r.barangay,r.municipality,r.province].filter(Boolean).join(", "),street:r.street,barangay:r.barangay,city:r.municipality,province:r.province,zip:r.zip_code,createdAt:r.created_at,updatedAt:r.updated_at}));
+  return rows.map(r=>({id:String(r.farm_id),farmId:r.farm_id,farmName:r.farm_name,name:r.farm_name,ownerId:String(r.owner_id),owner:[r.first_name,r.last_name].filter(Boolean).join(" "),location:r.location||[r.street,r.barangay,r.municipality,r.province].filter(Boolean).join(", "),street:r.street,barangay:r.barangay,city:r.municipality,province:r.province,zip:r.zip_code,latitude:r.latitude==null?null:Number(r.latitude),longitude:r.longitude==null?null:Number(r.longitude),createdAt:r.created_at,updatedAt:r.updated_at}));
  }
  if(name==="ponds"){
   const {rows}=await pool.query(`SELECT p.*,
@@ -664,26 +665,42 @@ app.patch("/api/collections/:collection/:id",requireAuth,async(req,res,next)=>{
     const idColumn=isFarm?"farm_id":"pond_id";
     const {rows}=await c.query(
      isFarm
-      ?"SELECT farm_id,owner_id,farm_name,street,barangay,municipality,province,zip_code,location FROM aquaculture_farms WHERE farm_id=? FOR UPDATE"
+      ?"SELECT farm_id,owner_id,farm_name,street,barangay,municipality,province,zip_code,location,latitude,longitude FROM aquaculture_farms WHERE farm_id=? FOR UPDATE"
       :"SELECT p.pond_id,p.farm_id,p.pond_name,p.volume,f.owner_id FROM ponds p JOIN aquaculture_farms f ON f.farm_id=p.farm_id WHERE p.pond_id=? FOR UPDATE",
      [id],
     );
     const current=rows[0];
     if(!current) throw httpError(404,isFarm?"Farm not found.":"Pond not found.");
     const isOwner=req.account.role==="farm_owner"&&Number(current.owner_id)===req.account.account_id;
-    if(req.account.role!=="super_admin"&&!isOwner) throw httpError(403,"You may only edit a farm or pond that you own.");
+    const isAdmin=req.account.role==="admin";
+    if(req.account.role!=="super_admin"&&!isOwner&&!isAdmin) throw httpError(403,"You may only edit a farm or pond that you own.");
     const fields=isFarm
-     ?{farmName:"farm_name",name:"farm_name",ownerId:"owner_id",street:"street",barangay:"barangay",city:"municipality",municipality:"municipality",province:"province",zip:"zip_code",location:"location"}
+     ?{farmName:"farm_name",name:"farm_name",ownerId:"owner_id",street:"street",barangay:"barangay",city:"municipality",municipality:"municipality",province:"province",zip:"zip_code",location:"location",latitude:"latitude",longitude:"longitude"}
      :{pondName:"pond_name",name:"pond_name",farmId:"farm_id",volume:"volume"};
     const updates=new Map();
     for(const [key,column] of Object.entries(fields)){
      if(b[key]!==undefined) updates.set(column,b[key]);
     }
-    if(isOwner&&[...updates.keys()].some((column)=>column!==(isFarm?"farm_name":"pond_name"))){
-     throw httpError(403,"Farm owners may only edit farm and pond names.");
+    if(isFarm&&(b.latitude!==undefined||b.longitude!==undefined)){
+     if(b.latitude===undefined||b.longitude===undefined) throw httpError(400,"Latitude and longitude must both be provided.");
+     try{
+      const coordinates=normalizeFarmCoordinates(b.latitude,b.longitude);
+      updates.set("latitude",coordinates.latitude);
+      updates.set("longitude",coordinates.longitude);
+     }catch(error){
+      if(error instanceof RangeError) throw httpError(400,error.message);
+      throw error;
+     }
+    }
+    if(isAdmin&&(!isFarm||[...updates.keys()].some(column=>!["latitude","longitude"].includes(column)))){
+     throw httpError(403,"BFAR Admins may only update farm map coordinates.");
+    }
+    const ownerEditableColumns=isFarm?["farm_name","latitude","longitude"]:["pond_name"];
+    if(isOwner&&[...updates.keys()].some(column=>!ownerEditableColumns.includes(column))){
+     throw httpError(403,isFarm?"Farm owners may only edit farm names and coordinates.":"Farm owners may only edit pond names.");
     }
     const labels=isFarm
-     ?{farm_name:"farm name",owner_id:"owner",street:"street",barangay:"barangay",municipality:"municipality",province:"province",zip_code:"ZIP code",location:"location"}
+     ?{farm_name:"farm name",owner_id:"owner",street:"street",barangay:"barangay",municipality:"municipality",province:"province",zip_code:"ZIP code",location:"location",latitude:"latitude",longitude:"longitude"}
      :{pond_name:"pond name",farm_id:"farm",volume:"volume"};
     const changes=[];
     for(const [column,value] of updates){
