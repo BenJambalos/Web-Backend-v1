@@ -58,13 +58,15 @@ built web app and API from one Railway service:
   local frontend URL (usually `http://localhost:5173`) in Railway's backend
   variables; set `CORS_ORIGIN` to include that exact origin as well.
   Railway Free, Trial, and Hobby plans disable outbound SMTP, so configure a
-  transactional email HTTPS API.
-  Resend is supported with `RESEND_API_KEY` and `RESEND_FROM_EMAIL`; verify the
-  sender domain with Resend before sending to users. SMTP is also supported on
-  platforms/plans that permit outbound SMTP by setting `SMTP_HOST`,
-  `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM`. For local testing
-  without email delivery, set `EXPOSE_RESET_TOKEN=true` outside production; the
-  login page will show a one-time reset link. Never enable this in production.
+  transactional email HTTPS API. Brevo is supported with `BREVO_API_KEY` and
+  `BREVO_FROM_EMAIL`; verify the sender address in Brevo before sending to
+  users. Resend remains supported with `RESEND_API_KEY` and
+  `RESEND_FROM_EMAIL`, with Brevo taking precedence if both are configured.
+  SMTP is also supported on platforms/plans that permit outbound SMTP by
+  setting `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM`.
+  For local testing without email delivery, set `EXPOSE_RESET_TOKEN=true`
+  outside production; the login page will show a one-time reset link. Never
+  enable this in production.
 
 Do not deploy with `backend/` as Railway's Root Directory for this combined
 setup: the backend serves the built assets from its sibling `frontend/`

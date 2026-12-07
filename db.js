@@ -104,6 +104,13 @@ export async function initializeDatabase() {
     );
   }
 
+  const [resetAttemptsColumns] = await connectionPool.query("SHOW COLUMNS FROM password_resets LIKE 'attempts'");
+  if (resetAttemptsColumns.length === 0) {
+    await connectionPool.query(
+      "ALTER TABLE password_resets ADD COLUMN attempts INT UNSIGNED NOT NULL DEFAULT 0 AFTER used",
+    );
+  }
+
 }
 
 export async function runSqlFile(filePath) {

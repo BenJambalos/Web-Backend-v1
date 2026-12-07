@@ -258,7 +258,7 @@ app.post("/api/auth/forgot-password",resetLimiter,async(req,res,next)=>{
     const {rows}=await pool.query("SELECT a.account_id,p.email FROM accounts a JOIN user_profiles p ON p.account_id=a.account_id WHERE LOWER(p.email)=?",[email]);
     if(rows[0]){
       const token=crypto.randomBytes(32).toString("hex");
-      await pool.query("INSERT INTO password_resets (account_id,token,expires_at) VALUES (?,?,DATE_ADD(NOW(),INTERVAL 1 HOUR))",[rows[0].account_id,token]);
+      await pool.query("INSERT INTO password_resets (account_id,token,expires_at,attempts) VALUES (?,?,DATE_ADD(NOW(),INTERVAL 1 HOUR),0)",[rows[0].account_id,token]);
       const resetUrl=createPasswordResetUrl({
         appUrl:process.env.APP_URL,
         origin:req.get("origin"),

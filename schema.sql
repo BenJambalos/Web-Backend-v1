@@ -369,7 +369,7 @@ CREATE TABLE IF NOT EXISTS activity_logs (
 
 -- ---------------------------------------------------------------------
 -- password_resets  — NEW TABLE, not in your original ERD.
--- Needed for the app's "Forgot password?" flow (currently a UI stub).
+-- Stores one-time tokens for the app's password reset flow.
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS password_resets (
   reset_id    BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -377,6 +377,7 @@ CREATE TABLE IF NOT EXISTS password_resets (
   token       VARCHAR(128) NOT NULL,
   expires_at  TIMESTAMP NOT NULL,
   used        TINYINT(1) NOT NULL DEFAULT 0,
+  attempts    INT UNSIGNED NOT NULL DEFAULT 0,
   created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY token (token),
   KEY fk_password_resets_account (account_id),

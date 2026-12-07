@@ -31,7 +31,29 @@ export function createTransport() {
 }
 
 export async function sendPasswordResetEmail(recipient, resetUrl) {
-  const { RESEND_API_KEY, RESEND_FROM_EMAIL } = process.env;
+  const { BREVO_API_KEY, BREVO_FROM_EMAIL, RESEND_API_KEY, RESEND_FROM_EMAIL } = process.env;
+
+  if (BREVO_API_KEY) {
+    if (!BREVO_FROM_EMAIL) {
+      const error = new Error("BREVO_FROM_EMAIL is required when BREVO_API_KEY is configured.");
+      error.status = 503;
+      throw error;
+    }
+
+    await sendEmailViaApi({
+      provider: "Brevo",
+      endpoint: "https://api.brevo.com/v3/smtp/email",
+      headers: { "api-key": BREVO_API_KEY },
+      body: {
+        sender: { email: BREVO_FROM_EMAIL },
+        to: [{ email: recipient }],
+        subject: "HyQual password reset",
+        textContent: `Use this link to reset your HyQual password:\n\n${resetUrl}\n\nThis link expires in one hour.`,
+        htmlContent: `<p>Use this link to reset your HyQual password:</p><p><a href="${resetUrl}">Reset password</a></p><p>This link expires in one hour.</p>`,
+      },
+    });
+    return;
+  }
 
   if (RESEND_API_KEY) {
     if (!RESEND_FROM_EMAIL) {
@@ -40,39 +62,18 @@ export async function sendPasswordResetEmail(recipient, resetUrl) {
       throw error;
     }
 
-    let response;
-    try {
-      response = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${RESEND_API_KEY}`,
-          "Content-Type": "application/json",
-        },
-        signal: AbortSignal.timeout(15000),
-        body: JSON.stringify({
-          from: RESEND_FROM_EMAIL,
-          to: [recipient],
-          subject: "HyQual password reset",
-          text: `Use this link to reset your HyQual password:\n\n${resetUrl}\n\nThis link expires in one hour.`,
-          html: `<p>Use this link to reset your HyQual password:</p><p><a href="${resetUrl}">Reset password</a></p><p>This link expires in one hour.</p>`,
-        }),
-      });
-    } catch (cause) {
-      const error = new Error(`Unable to connect to Resend email API: ${cause.message}`);
-      error.status = 502;
-      throw error;
-    }
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const message = result && typeof result.message === "string"
-        ? result.message
-        : "provider rejected the request.";
-      const error = new Error(`Resend email request failed (${response.status}): ${message}`);
-      error.status = 502;
-      throw error;
-    }
-
-    console.info("Password reset email accepted by Resend.");
+    await sendEmailViaApi({
+      provider: "Resend",
+      endpoint: "https://api.resend.com/emails",
+      headers: { Authorization: `Bearer ${RESEND_API_KEY}` },
+      body: {
+        from: RESEND_FROM_EMAIL,
+        to: [recipient],
+        subject: "HyQual password reset",
+        text: `Use this link to reset your HyQual password:\n\n${resetUrl}\n\nThis link expires in one hour.`,
+        html: `<p>Use this link to reset your HyQual password:</p><p><a href="${resetUrl}">Reset password</a></p><p>This link expires in one hour.</p>`,
+      },
+    });
     return;
   }
 
@@ -91,6 +92,34 @@ export async function sendPasswordResetEmail(recipient, resetUrl) {
     throw error;
   }
   console.info("Password reset email accepted by SMTP server.");
+}
+
+async function sendEmailViaApi({ provider, endpoint, headers, body }) {
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify(body),
+    });
+  } catch (cause) {
+    const error = new Error(`Unable to connect to ${provider} email API: ${cause.message}`);
+    error.status = 502;
+    throw error;
+  }
+
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = result && typeof result.message === "string"
+      ? result.message
+      : "provider rejected the request.";
+    const error = new Error(`${provider} email request failed (${response.status}): ${message}`);
+    error.status = 502;
+    throw error;
+  }
+
+  console.info(`Password reset email accepted by ${provider}.`);
 }
 
 export async function queueEmail(recipient, subject, body) {
