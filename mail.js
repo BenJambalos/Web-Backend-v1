@@ -31,7 +31,49 @@ export function createTransport() {
 }
 
 export async function sendPasswordResetEmail(recipient, resetUrl) {
-  const { BREVO_API_KEY, BREVO_FROM_EMAIL, RESEND_API_KEY, RESEND_FROM_EMAIL } = process.env;
+  const {
+    MAILJET_API_KEY,
+    MAILJET_API_SECRET,
+    MAILJET_FROM_EMAIL,
+    BREVO_API_KEY,
+    BREVO_FROM_EMAIL,
+    RESEND_API_KEY,
+    RESEND_FROM_EMAIL,
+  } = process.env;
+  const text = `Use this link to reset your HyQual password:\n\n${resetUrl}\n\nThis link expires in one hour.`;
+  const html = `<p>Use this link to reset your HyQual password:</p><p><a href="${resetUrl}">Reset password</a></p><p>This link expires in one hour.</p>`;
+
+  if (MAILJET_API_KEY || MAILJET_API_SECRET) {
+    if (!MAILJET_API_KEY || !MAILJET_API_SECRET || !MAILJET_FROM_EMAIL) {
+      const error = new Error("MAILJET_API_KEY, MAILJET_API_SECRET, and MAILJET_FROM_EMAIL are required for Mailjet email delivery.");
+      error.status = 503;
+      throw error;
+    }
+
+    await sendEmailViaApi({
+      provider: "Mailjet",
+      endpoint: "https://api.mailjet.com/v3.1/send",
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${MAILJET_API_KEY}:${MAILJET_API_SECRET}`).toString("base64")}`,
+      },
+      body: {
+        Messages: [{
+          From: { Email: MAILJET_FROM_EMAIL, Name: "HyQual" },
+          To: [{ Email: recipient }],
+          Subject: "HyQual password reset",
+          TextPart: text,
+          HTMLPart: html,
+        }],
+      },
+      validateResult: (result) => {
+        const message = result?.Messages?.[0];
+        if (message?.Status === "success") return "";
+        const reason = message?.Errors?.map((item) => item.ErrorMessage).filter(Boolean).join("; ");
+        return reason || "Mailjet did not accept the message.";
+      },
+    });
+    return;
+  }
 
   if (BREVO_API_KEY) {
     if (!BREVO_FROM_EMAIL) {
@@ -48,8 +90,8 @@ export async function sendPasswordResetEmail(recipient, resetUrl) {
         sender: { email: BREVO_FROM_EMAIL },
         to: [{ email: recipient }],
         subject: "HyQual password reset",
-        textContent: `Use this link to reset your HyQual password:\n\n${resetUrl}\n\nThis link expires in one hour.`,
-        htmlContent: `<p>Use this link to reset your HyQual password:</p><p><a href="${resetUrl}">Reset password</a></p><p>This link expires in one hour.</p>`,
+        textContent: text,
+        htmlContent: html,
       },
     });
     return;
@@ -70,8 +112,8 @@ export async function sendPasswordResetEmail(recipient, resetUrl) {
         from: RESEND_FROM_EMAIL,
         to: [recipient],
         subject: "HyQual password reset",
-        text: `Use this link to reset your HyQual password:\n\n${resetUrl}\n\nThis link expires in one hour.`,
-        html: `<p>Use this link to reset your HyQual password:</p><p><a href="${resetUrl}">Reset password</a></p><p>This link expires in one hour.</p>`,
+        text,
+        html,
       },
     });
     return;
@@ -83,8 +125,8 @@ export async function sendPasswordResetEmail(recipient, resetUrl) {
       from,
       to: recipient,
       subject: "HyQual password reset",
-      text: `Use this link to reset your HyQual password:\n\n${resetUrl}\n\nThis link expires in one hour.`,
-      html: `<p>Use this link to reset your HyQual password:</p><p><a href="${resetUrl}">Reset password</a></p><p>This link expires in one hour.</p>`,
+      text,
+      html,
     });
   } catch (cause) {
     const error = new Error(`SMTP delivery failed: ${cause.message}`);
@@ -94,7 +136,7 @@ export async function sendPasswordResetEmail(recipient, resetUrl) {
   console.info("Password reset email accepted by SMTP server.");
 }
 
-async function sendEmailViaApi({ provider, endpoint, headers, body }) {
+async function sendEmailViaApi({ provider, endpoint, headers, body, validateResult }) {
   let response;
   try {
     response = await fetch(endpoint, {
@@ -115,6 +157,13 @@ async function sendEmailViaApi({ provider, endpoint, headers, body }) {
       ? result.message
       : "provider rejected the request.";
     const error = new Error(`${provider} email request failed (${response.status}): ${message}`);
+    error.status = 502;
+    throw error;
+  }
+
+  const validationError = validateResult?.(result);
+  if (validationError) {
+    const error = new Error(`${provider} email request failed: ${validationError}`);
     error.status = 502;
     throw error;
   }

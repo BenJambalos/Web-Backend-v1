@@ -51,3 +51,78 @@ test("sends password resets through Brevo's API when configured", async () => {
     htmlContent: "<p>Use this link to reset your HyQual password:</p><p><a href=\"https://hyqual.example/reset?token=abc\">Reset password</a></p><p>This link expires in one hour.</p>",
   });
 });
+
+test("sends password resets through Mailjet's API when configured", async () => {
+  const restoreEnv = setEnv({
+    MAILJET_API_KEY: "test-mailjet-key",
+    MAILJET_API_SECRET: "test-mailjet-secret",
+    MAILJET_FROM_EMAIL: "no-reply@example.com",
+    BREVO_API_KEY: "test-brevo-key",
+    BREVO_FROM_EMAIL: "brevo@example.com",
+  });
+  const originalFetch = globalThis.fetch;
+  const originalInfo = console.info;
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options };
+    return {
+      ok: true,
+      json: async () => ({ Messages: [{ Status: "success" }] }),
+    };
+  };
+  console.info = () => {};
+
+  try {
+    await sendPasswordResetEmail("user@example.com", "https://hyqual.example/reset?token=abc");
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.info = originalInfo;
+    restoreEnv();
+  }
+
+  assert.equal(request.url, "https://api.mailjet.com/v3.1/send");
+  assert.equal(
+    request.options.headers.Authorization,
+    `Basic ${Buffer.from("test-mailjet-key:test-mailjet-secret").toString("base64")}`
+  );
+  assert.deepEqual(JSON.parse(request.options.body), {
+    Messages: [{
+      From: { Email: "no-reply@example.com", Name: "HyQual" },
+      To: [{ Email: "user@example.com" }],
+      Subject: "HyQual password reset",
+      TextPart: "Use this link to reset your HyQual password:\n\nhttps://hyqual.example/reset?token=abc\n\nThis link expires in one hour.",
+      HTMLPart: "<p>Use this link to reset your HyQual password:</p><p><a href=\"https://hyqual.example/reset?token=abc\">Reset password</a></p><p>This link expires in one hour.</p>",
+    }],
+  });
+});
+
+test("reports Mailjet message-level API failures", async () => {
+  const restoreEnv = setEnv({
+    MAILJET_API_KEY: "test-mailjet-key",
+    MAILJET_API_SECRET: "test-mailjet-secret",
+    MAILJET_FROM_EMAIL: "no-reply@example.com",
+  });
+  const originalFetch = globalThis.fetch;
+  const originalInfo = console.info;
+  globalThis.fetch = async () => ({
+    ok: true,
+    json: async () => ({
+      Messages: [{
+        Status: "error",
+        Errors: [{ ErrorMessage: "Sender address is not validated." }],
+      }],
+    }),
+  });
+  console.info = () => {};
+
+  try {
+    await assert.rejects(
+      sendPasswordResetEmail("user@example.com", "https://hyqual.example/reset?token=abc"),
+      { message: "Mailjet email request failed: Sender address is not validated.", status: 502 }
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.info = originalInfo;
+    restoreEnv();
+  }
+});

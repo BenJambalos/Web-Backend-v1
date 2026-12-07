@@ -58,10 +58,12 @@ built web app and API from one Railway service:
   local frontend URL (usually `http://localhost:5173`) in Railway's backend
   variables; set `CORS_ORIGIN` to include that exact origin as well.
   Railway Free, Trial, and Hobby plans disable outbound SMTP, so configure a
-  transactional email HTTPS API. Brevo is supported with `BREVO_API_KEY` and
-  `BREVO_FROM_EMAIL`; verify the sender address in Brevo before sending to
-  users. Resend remains supported with `RESEND_API_KEY` and
-  `RESEND_FROM_EMAIL`, with Brevo taking precedence if both are configured.
+  transactional email HTTPS API. Mailjet is supported with `MAILJET_API_KEY`,
+  `MAILJET_API_SECRET`, and `MAILJET_FROM_EMAIL`; verify and activate the sender
+  address in Mailjet before sending to users. If Mailjet is not configured,
+  Brevo is supported with `BREVO_API_KEY` and `BREVO_FROM_EMAIL`; Resend remains
+  supported with `RESEND_API_KEY` and `RESEND_FROM_EMAIL`. Providers are
+  prioritized in that order.
   SMTP is also supported on platforms/plans that permit outbound SMTP by
   setting `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM`.
   For local testing without email delivery, set `EXPOSE_RESET_TOKEN=true`
