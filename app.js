@@ -255,7 +255,7 @@ app.post("/api/auth/forgot-password",resetLimiter,async(req,res,next)=>{
   try{
     const email=normalizeEmail(req.body.email);
     const exposeResetToken=process.env.NODE_ENV!=="production"&&process.env.EXPOSE_RESET_TOKEN==="true";
-    const {rows}=await pool.query("SELECT a.account_id,p.email FROM accounts a JOIN user_profiles p ON p.account_id=a.account_id WHERE LOWER(p.email)=?",[email]);
+    const {rows}=await pool.query("SELECT a.account_id,p.email,CONCAT_WS(' ',NULLIF(p.first_name,''),NULLIF(p.middle_name,''),NULLIF(p.last_name,'')) AS full_name FROM accounts a JOIN user_profiles p ON p.account_id=a.account_id WHERE LOWER(p.email)=?",[email]);
     if(rows[0]){
       const token=crypto.randomBytes(32).toString("hex");
       await pool.query("INSERT INTO password_resets (account_id,token,expires_at,attempts) VALUES (?,?,DATE_ADD(NOW(),INTERVAL 1 HOUR),0)",[rows[0].account_id,token]);
@@ -267,7 +267,7 @@ app.post("/api/auth/forgot-password",resetLimiter,async(req,res,next)=>{
         token,
       });
       if(!exposeResetToken) {
-        await sendPasswordResetEmail(rows[0].email,resetUrl);
+        await sendPasswordResetEmail(rows[0].email,resetUrl,rows[0].full_name);
       }
       if(process.env.NODE_ENV!=="production") res.json({message:"If the account exists, reset instructions have been prepared.",...(exposeResetToken?{token}:{})});
       else res.json({message:"If the account exists, reset instructions have been sent."});
