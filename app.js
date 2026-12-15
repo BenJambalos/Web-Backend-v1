@@ -539,7 +539,7 @@ async function collectionData(name){
  }
  if(name==="devices"){
   const {rows}=await pool.query(`SELECT d.*,s.battery_percentage,s.is_charging,s.connectivity_status,s.signal_strength,s.active_sensors_count,s.recorded_at,s.last_seen_at FROM monitoring_devices d LEFT JOIN device_status s ON s.device_id=d.device_id ORDER BY d.device_id`);
-  return rows.map(r=>({id:String(r.device_id),deviceId:r.device_id,farmId:String(r.farm_id),pondId:r.pond_id==null?null:String(r.pond_id),deviceName:r.device_name,name:r.device_name,status:r.status,installedAt:r.installed_at,deviceKey:r.device_key,batteryPercentage:r.battery_percentage,isCharging:!!r.is_charging,connectivityStatus:r.last_seen_at ? (Date.now()-new Date(r.last_seen_at).getTime()>5*60*1000?'offline':r.connectivity_status) : r.connectivity_status,signalStrength:r.signal_strength,activeSensorsCount:r.active_sensors_count,lastSeenAt:r.last_seen_at}));
+  return rows.map(r=>({id:String(r.device_id),deviceId:r.device_id,farmId:String(r.farm_id),pondId:r.pond_id==null?null:String(r.pond_id),deviceName:r.device_name,name:r.device_name,status:r.status,installedAt:r.installed_at,deviceKey:r.device_key,batteryPercentage:r.battery_percentage,isCharging:!!r.is_charging,connectivityStatus:r.connectivity_status,signalStrength:r.signal_strength,activeSensorsCount:r.active_sensors_count,lastSeenAt:r.last_seen_at}));
  }
  if(name==="alerts"){
   const {rows}=await pool.query("SELECT * FROM early_warning_notifications ORDER BY created_at DESC LIMIT 5000");
