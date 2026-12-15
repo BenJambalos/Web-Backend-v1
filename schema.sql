@@ -353,6 +353,16 @@ CREATE TABLE IF NOT EXISTS early_warning_notifications (
     REFERENCES risk_classification_results (result_id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS device_offline_alert_state (
+  device_id       INT NOT NULL PRIMARY KEY,
+  notification_id BIGINT DEFAULT NULL,
+  offline_since  TIMESTAMP NULL DEFAULT NULL,
+  CONSTRAINT fk_offline_alert_state_device FOREIGN KEY (device_id)
+    REFERENCES monitoring_devices (device_id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_offline_alert_state_notification FOREIGN KEY (notification_id)
+    REFERENCES early_warning_notifications (notification_id) ON DELETE SET NULL ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- ---------------------------------------------------------------------
 -- activity_logs  (unchanged from your ERD)
 -- ---------------------------------------------------------------------

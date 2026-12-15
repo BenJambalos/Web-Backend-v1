@@ -7,6 +7,7 @@ import express from "express";
 import app from "./app.js";
 import { pool, initializeDatabase, runSqlFile } from "./db.js";
 import { purgeExpiredReplacedBfarAdmins } from "./adminAccounts.js";
+import { syncDeviceOfflineAlerts } from "./offlineAlerts.js";
 
 const port = Number(process.env.PORT || 3000);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -16,6 +17,20 @@ await initializeDatabase();
 // Apply the idempotent ML migration so existing databases gain the new ML
 // result table and forecast/notification columns required by the API.
 await runSqlFile(path.join(path.dirname(fileURLToPath(import.meta.url)), "migrations", "004_ml_results.sql"));
+
+const offlineAlertTimer = setInterval(async () => {
+  try {
+    await syncDeviceOfflineAlerts();
+  } catch (error) {
+    console.error("Unable to update device-offline alerts:", error);
+  }
+}, 15 * 1000);
+offlineAlertTimer.unref();
+try {
+  await syncDeviceOfflineAlerts();
+} catch (error) {
+  console.error("Unable to initialize device-offline alerts:", error);
+}
 
 const replacementCleanupTimer = setInterval(async () => {
   try {
@@ -52,6 +67,7 @@ const server = app.listen(port, "0.0.0.0", () => {
 
 
 async function shutdown() {
+  clearInterval(offlineAlertTimer);
   clearInterval(replacementCleanupTimer);
   server.close(async () => {
     await pool.end();

@@ -15,6 +15,7 @@ import { auditValuesEqual, formatAuditChanges } from "./auditDescriptions.js";
 import { normalizeFarmCoordinates } from "./farmCoordinates.js";
 import { sendPasswordResetEmail } from "./mail.js";
 import { createPasswordResetUrl } from "./passwordResetUrl.js";
+import { syncDeviceOfflineAlerts } from "./offlineAlerts.js";
 import cors from "cors";
 
 const allowedOrigins = (
@@ -519,10 +520,13 @@ async function collectionData(name){
        AND (
          (s.connectivity_status IN ('online','weak')
            AND s.last_seen_at >= CURRENT_TIMESTAMP - INTERVAL 5 MINUTE)
-         OR EXISTS (
+         OR (
+           COALESCE(s.connectivity_status,'')<>'offline'
+           AND EXISTS (
            SELECT 1 FROM water_quality_readings w
-           WHERE w.pond_id=p.pond_id
+           WHERE w.pond_id=p.pond_id AND w.device_id=d.device_id
              AND w.recorded_at >= CURRENT_TIMESTAMP - INTERVAL 5 MINUTE
+           )
          )
        )) online_device_count
     FROM ponds p ORDER BY p.pond_id`);
@@ -539,7 +543,7 @@ async function collectionData(name){
  }
  if(name==="alerts"){
   const {rows}=await pool.query("SELECT * FROM early_warning_notifications ORDER BY created_at DESC LIMIT 5000");
-  return rows.map(r=>({id:String(r.notification_id),notificationId:r.notification_id,farmId:String(r.farm_id),pondId:r.pond_id==null?null:String(r.pond_id),deviceId:r.device_id==null?null:String(r.device_id),parameter:r.parameter,title:r.title,alertLevel:r.alert_level,status:r.alert_level,alertMessage:r.alert_message,message:r.alert_message,recommendedAction:r.recommended_action,estimatedArrivalTime:r.estimated_arrival_time,isResolved:!!r.is_resolved,isRead:!!r.is_read,createdAt:r.created_at}));
+  return rows.map(r=>({id:String(r.notification_id),notificationId:r.notification_id,farmId:String(r.farm_id),pondId:r.pond_id==null?null:String(r.pond_id),deviceId:r.device_id==null?null:String(r.device_id),parameter:r.parameter,title:r.title,source:r.source,alertLevel:r.alert_level,status:r.alert_level,alertMessage:r.alert_message,message:r.alert_message,recommendedAction:r.recommended_action,estimatedArrivalTime:r.estimated_arrival_time,isResolved:!!r.is_resolved,isRead:!!r.is_read,createdAt:r.created_at}));
  }
  if(name==="auditLogs"){
   const {rows}=await pool.query("SELECT l.*,a.username,a.role,p.first_name,p.last_name FROM activity_logs l JOIN accounts a ON a.account_id=l.account_id LEFT JOIN user_profiles p ON p.account_id=a.account_id ORDER BY l.logged_at DESC LIMIT 5000");
@@ -931,7 +935,7 @@ app.post("/api/device/state",requireDevice,async(req,res,next)=>{
  try{const b=req.body;const allowed=["battery","status","assignment"];if(!allowed.includes(b.stateKey)||b.value===undefined)throw httpError(400,"A supported stateKey and value are required.");
   if(b.stateKey==="assignment"){const pondId=Number(b.value?.pondId??b.value);await pool.query("UPDATE monitoring_devices SET pond_id=? WHERE device_id=?",[pondId||null,req.device.device_id]);}
   if(b.stateKey==="battery"){await pool.query(`INSERT INTO device_status(device_id,battery_percentage,last_seen_at,recorded_at) VALUES(?,?,NOW(),NOW()) ON DUPLICATE KEY UPDATE battery_percentage=VALUES(battery_percentage),last_seen_at=NOW(),recorded_at=NOW()`,[req.device.device_id,Number(b.value)]);}
-  if(b.stateKey==="status"){const val=typeof b.value==="string"?b.value:b.value.status;const status=["online","offline","weak"].includes(val)?val:"online";await pool.query(`INSERT INTO device_status(device_id,connectivity_status,last_seen_at,recorded_at) VALUES(?,?,NOW(),NOW()) ON DUPLICATE KEY UPDATE connectivity_status=VALUES(connectivity_status),last_seen_at=NOW(),recorded_at=NOW()`,[req.device.device_id,status]);}
+  if(b.stateKey==="status"){const val=typeof b.value==="string"?b.value:b.value.status;const status=["online","offline","weak"].includes(val)?val:"online";await pool.query(`INSERT INTO device_status(device_id,connectivity_status,last_seen_at,recorded_at) VALUES(?,?,NOW(),NOW()) ON DUPLICATE KEY UPDATE connectivity_status=VALUES(connectivity_status),last_seen_at=NOW(),recorded_at=NOW()`,[req.device.device_id,status]);await syncDeviceOfflineAlerts();}
   res.status(204).end();
  }catch(e){next(e);}
 });
