@@ -74,6 +74,7 @@ function normalizePhone(value) {
   return `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7)}`;
 }
 function hash(value) { return crypto.createHash("sha256").update(value).digest("hex"); }
+function generateDeviceKey() { return `dk_${crypto.randomBytes(16).toString("hex")}`; }
 function roleName(role) { return ({ farm_owner: "Farm Owner", admin: "BFAR Admin", super_admin: "Superadmin" })[role] || role; }
 function statusName(status) { return ({ active: "Active", inactive: "Inactive", disabled: "Inactive", suspended: "Suspended", pending: "Pending", rejected: "Rejected", archived: "Archived" })[status] || status; }
 function makeUser(account, profile) {
@@ -496,7 +497,7 @@ app.post("/api/approvals/:id/approve",requireAuth,requireSuperadmin,async(req,re
 });
 app.post("/api/approvals/:id/reject",requireAuth,requireSuperadmin,async(req,res,next)=>{try{await pool.query("UPDATE accounts SET status='rejected' WHERE account_id=? AND status='pending'",[Number(req.params.id)]);await audit(req.account.account_id,"account_rejected",`Rejected account ${req.params.id}`);res.status(204).end();}catch(e){next(e);}});
 
-async function collectionData(name){
+async function collectionData(name, includeDeviceKeys = false){
  if(name==="directory"||name==="approvals"){
   const where=name==="approvals"?"WHERE a.status IN ('pending','rejected')":"";
   const {rows}=await pool.query(`SELECT a.*,p.first_name,p.middle_name,p.last_name,p.email,p.phone,
@@ -539,7 +540,7 @@ async function collectionData(name){
  }
  if(name==="devices"){
   const {rows}=await pool.query(`SELECT d.*,s.battery_percentage,s.is_charging,s.connectivity_status,s.signal_strength,s.active_sensors_count,s.recorded_at,s.last_seen_at FROM monitoring_devices d LEFT JOIN device_status s ON s.device_id=d.device_id ORDER BY d.device_id`);
-  return rows.map(r=>({id:String(r.device_id),deviceId:r.device_id,farmId:String(r.farm_id),pondId:r.pond_id==null?null:String(r.pond_id),deviceName:r.device_name,name:r.device_name,status:r.status,installedAt:r.installed_at,deviceKey:r.device_key,batteryPercentage:r.battery_percentage,isCharging:!!r.is_charging,connectivityStatus:r.connectivity_status,signalStrength:r.signal_strength,activeSensorsCount:r.active_sensors_count,lastSeenAt:r.last_seen_at}));
+  return rows.map(r=>({id:String(r.device_id),deviceId:r.device_id,farmId:String(r.farm_id),pondId:r.pond_id==null?null:String(r.pond_id),deviceName:r.device_name,name:r.device_name,status:r.status,installedAt:r.installed_at,deviceKey:includeDeviceKeys?r.device_key:null,batteryPercentage:r.battery_percentage,isCharging:!!r.is_charging,connectivityStatus:r.connectivity_status,signalStrength:r.signal_strength,activeSensorsCount:r.active_sensors_count,lastSeenAt:r.last_seen_at}));
  }
  if(name==="alerts"){
   const {rows}=await pool.query("SELECT * FROM early_warning_notifications ORDER BY created_at DESC LIMIT 5000");
@@ -577,7 +578,7 @@ app.get("/api/collections/:collection",requireAuth,async(req,res,next)=>{
   const name=req.params.collection;
   if(!["farms","ponds","devices","alerts","approvals","auditLogs","directory"].includes(name)) throw httpError(404,"Collection not found.");
   if(["approvals","auditLogs"].includes(name)&&req.account.role!=="super_admin") throw httpError(403,"Superadmin access is required.");
-  res.json(await collectionData(name));
+  res.json(await collectionData(name, req.account.role==="super_admin"));
  }catch(e){next(e);}
 });
 app.post("/api/collections/:collection",requireAuth,requireSuperadmin,async(req,res,next)=>{
@@ -624,8 +625,20 @@ app.post("/api/collections/:collection",requireAuth,requireSuperadmin,async(req,
    return res.status(201).json({id:String(id)});
   }
   if(n==="devices"){
-   const key=crypto.randomBytes(24).toString("hex");
-   const device={farmId:Number(b.farmId),pondId:b.pondId?Number(b.pondId):null,deviceName:b.deviceName||b.name||"New device",status:b.status||"active"};
+   const farmId=Number(b.farmId);
+   const pondId=b.pondId?Number(b.pondId):null;
+   const deviceName=String(b.deviceName||b.name||"").trim();
+   if(!Number.isInteger(farmId)||farmId<1)throw httpError(400,"A valid farmId is required.");
+   if(!deviceName||deviceName.length>100)throw httpError(400,"Device name is required and must be 100 characters or fewer.");
+   const {rows:farmRows}=await pool.query("SELECT farm_id FROM aquaculture_farms WHERE farm_id=?",[farmId]);
+   if(!farmRows[0])throw httpError(400,"The selected farm does not exist.");
+   if(pondId!==null){
+    if(!Number.isInteger(pondId)||pondId<1)throw httpError(400,"A valid pondId is required.");
+    const {rows:pondRows}=await pool.query("SELECT pond_id FROM ponds WHERE pond_id=? AND farm_id=?",[pondId,farmId]);
+    if(!pondRows[0])throw httpError(400,"The selected pond does not belong to this farm.");
+   }
+   const key=generateDeviceKey();
+   const device={farmId,pondId,deviceName,status:"active"};
    const id=await withTransaction(async c=>{
     const r=await c.query("INSERT INTO monitoring_devices(farm_id,pond_id,device_name,status,device_key) VALUES(?,?,?,?,?)",[device.farmId,device.pondId,device.deviceName,device.status,key]);
     await audit(req.account.account_id,"device_created",formatAuditChanges(`device #${r.insertId}`,[
@@ -766,7 +779,24 @@ app.patch("/api/collections/:collection/:id",requireAuth,async(req,res,next)=>{
  }catch(e){next(e);}
 });
 app.delete("/api/collections/:collection/:id",requireAuth,requireSuperadmin,async(req,res,next)=>{
- try{const table={farms:["aquaculture_farms","farm_id"],ponds:["ponds","pond_id"],devices:["monitoring_devices","device_id"],alerts:["early_warning_notifications","notification_id"]}[req.params.collection];if(!table)throw httpError(403,"This collection cannot be deleted through this API.");await pool.query(`DELETE FROM ${table[0]} WHERE ${table[1]}=?`,[Number(req.params.id)]);res.status(204).end();}catch(e){next(e);}
+ try{
+  const id=Number(req.params.id);
+  if(req.params.collection==="devices"){
+   await withTransaction(async c=>{
+    const {rows}=await c.query("SELECT device_id,status FROM monitoring_devices WHERE device_id=? FOR UPDATE",[id]);
+    if(!rows[0])throw httpError(404,"Device not found.");
+    if(rows[0].status!=="inactive"){
+     await c.query("UPDATE monitoring_devices SET status='inactive',device_key=NULL WHERE device_id=?",[id]);
+     await audit(req.account.account_id,"device_deactivated",`Deactivated device #${id} and revoked its credentials.`,c);
+    }
+   });
+   return res.status(204).end();
+  }
+  const table={farms:["aquaculture_farms","farm_id"],ponds:["ponds","pond_id"],alerts:["early_warning_notifications","notification_id"]}[req.params.collection];
+  if(!table)throw httpError(403,"This collection cannot be deleted through this API.");
+  await pool.query(`DELETE FROM ${table[0]} WHERE ${table[1]}=?`,[id]);
+  res.status(204).end();
+ }catch(e){next(e);}
 });
 app.post("/api/audit-logs",requireAuth,async(req,res,next)=>{try{await audit(req.account.account_id,req.body.type||req.body.action||"activity",req.body.detail||req.body.action||"");res.status(204).end();}catch(e){next(e);}});
 app.post("/api/presence/heartbeat",requireAuth,async(req,res,next)=>{
@@ -888,7 +918,7 @@ app.post("/api/device/registrations",requireAuth,async(req,res,next)=>{
  try{
   const b=req.body;if(!b.farmId)throw httpError(400,"farmId is required.");
   const {rows}=await pool.query("SELECT farm_id FROM aquaculture_farms WHERE farm_id=?",[Number(b.farmId)]);if(!rows[0])throw httpError(400,"The selected farm does not exist.");
-  const key=crypto.randomBytes(24).toString("hex");
+  const key=generateDeviceKey();
   const device={farmId:Number(b.farmId),pondId:b.pondId?Number(b.pondId):null,deviceName:b.deviceName||b.name||"Monitoring device"};
   const id=await withTransaction(async c=>{
    const r=await c.query("INSERT INTO monitoring_devices(farm_id,pond_id,device_name,status,device_key) VALUES(?,?,?,?,?)",[device.farmId,device.pondId,device.deviceName,"active",key]);
@@ -906,7 +936,7 @@ app.post("/api/device/registrations",requireAuth,async(req,res,next)=>{
 app.post("/api/devices/:deviceId/credentials",requireAuth,requireSuperadmin,async(req,res,next)=>{
  try{
   const id=Number(req.params.deviceId);
-  const token=crypto.randomBytes(32).toString("base64url");
+  const token=generateDeviceKey();
   await withTransaction(async c=>{
    const {rows}=await c.query("SELECT device_id FROM monitoring_devices WHERE device_id=? FOR UPDATE",[id]);
    if(!rows[0])throw httpError(404,"Device not found.");
