@@ -8,6 +8,7 @@ import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 import { pool, withTransaction } from "./db.js";
 import {
+  assertSuperadminCreationAllowed,
   assertBfarAdminActivationAvailable,
   disableActiveBfarAdmins,
 } from "./adminAccounts.js";
@@ -310,6 +311,9 @@ app.post("/api/users",requireAuth,requireSuperadmin,async(req,res,next)=>{
   const role=({ "Superadmin":"super_admin","BFAR Admin":"admin","Farm Owner":"farm_owner",super_admin:"super_admin",admin:"admin",farm_owner:"farm_owner"})[req.body.role]||"farm_owner";
   const status=({Active:"active",Pending:"pending",Inactive:"disabled",Rejected:"rejected",active:"active",pending:"pending",disabled:"disabled",rejected:"rejected"})[req.body.status]||"active";
   const id=await withTransaction(async c=>{
+   if(role==="super_admin"){
+    await assertSuperadminCreationAllowed(c,req.account.account_id);
+   }
    if(role==="admin"&&status==="active"){
     await disableActiveBfarAdmins(c,{
      actorAccountId:req.account.account_id,
@@ -356,7 +360,7 @@ app.patch("/api/users/:id",requireAuth,async(req,res,next)=>{
    throw httpError(403,"Only a superadmin may update a user's address.");
   }
   if(req.account.role!=="super_admin"&&id!==req.account.account_id) throw httpError(403,"You may only update your own profile.");
-  if(req.body.email!==undefined && id===req.account.account_id) {
+  if(req.body.email!==undefined && id===req.account.account_id && req.account.role!=="super_admin") {
    throw httpError(403,"You cannot change your own email address.");
   }
   const updated=await withTransaction(async c=>{

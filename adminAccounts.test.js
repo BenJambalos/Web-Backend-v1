@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  assertSuperadminCreationAllowed,
   assertBfarAdminActivationAvailable,
   disableActiveBfarAdmins,
   purgeExpiredReplacedBfarAdmins,
@@ -24,6 +25,16 @@ function createClient({
     },
   };
 }
+
+test("prevents creating another superadmin account", async () => {
+  const client = createClient();
+
+  await assert.rejects(
+    assertSuperadminCreationAllowed(client, 7),
+    { status: 409, message: /superadmin account already exists/i },
+  );
+  assert.equal(client.queries.some((sql) => sql.includes("role='super_admin'")), true);
+});
 
 test("requires confirmation before disabling the active BFAR Admin", async () => {
   const client = createClient({ activeAdmins: [{ account_id: 12 }] });
