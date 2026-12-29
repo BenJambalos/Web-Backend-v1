@@ -12,6 +12,7 @@ import {
   assertBfarAdminActivationAvailable,
   disableActiveBfarAdmins,
 } from "./adminAccounts.js";
+import { approvePendingAccount, deleteRejectedAccount } from "./accountApprovals.js";
 import { auditValuesEqual, formatAuditChanges } from "./auditDescriptions.js";
 import { normalizeFarmCoordinates } from "./farmCoordinates.js";
 import { sendPasswordResetEmail } from "./mail.js";
@@ -489,17 +490,27 @@ app.delete("/api/users/:id",requireAuth,requireSuperadmin,async(req,res,next)=>{
 app.post("/api/approvals/:id/approve",requireAuth,requireSuperadmin,async(req,res,next)=>{
  try{
   await withTransaction(async c=>{
-   await assertBfarAdminActivationAvailable(c,{
+   await approvePendingAccount(c,{
     actorAccountId:req.account.account_id,
     targetAccountId:Number(req.params.id),
+    audit,
    });
-   await c.query("UPDATE accounts SET status='active' WHERE account_id=? AND status='pending'",[Number(req.params.id)]);
-   await audit(req.account.account_id,"account_approved",`Approved account ${req.params.id}`,c);
   });
   res.status(204).end();
  }catch(e){next(e);}
 });
-app.post("/api/approvals/:id/reject",requireAuth,requireSuperadmin,async(req,res,next)=>{try{await pool.query("UPDATE accounts SET status='rejected' WHERE account_id=? AND status='pending'",[Number(req.params.id)]);await audit(req.account.account_id,"account_rejected",`Rejected account ${req.params.id}`);res.status(204).end();}catch(e){next(e);}});
+app.post("/api/approvals/:id/reject",requireAuth,requireSuperadmin,async(req,res,next)=>{
+ try{
+  await withTransaction(async c=>{
+   await deleteRejectedAccount(c,{
+    actorAccountId:req.account.account_id,
+    targetAccountId:Number(req.params.id),
+    audit,
+   });
+  });
+  res.status(204).end();
+ }catch(e){next(e);}
+});
 
 async function collectionData(name, includeDeviceKeys = false){
  if(name==="directory"||name==="approvals"){
