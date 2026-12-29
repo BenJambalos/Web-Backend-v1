@@ -1033,7 +1033,7 @@ app.get("/api/reports/readings",requireAuth,async(req,res,next)=>{
   if(!from||!to||!Number.isFinite(from.getTime())||!Number.isFinite(to.getTime())||from>=to){
    throw httpError(400,"Valid from and to timestamps are required.");
   }
-  if(to-from>8*24*60*60*1000)throw httpError(400,"Report period cannot exceed eight days.");
+  if(to-from>366*24*60*60*1000)throw httpError(400,"Report period cannot exceed one year.");
   const {rows}=await pool.query(
    `SELECT pond_id,
      AVG(temperature) AS temperature_average,MIN(temperature) AS temperature_min,MAX(temperature) AS temperature_max,COUNT(temperature) AS temperature_count,
@@ -1046,19 +1046,17 @@ app.get("/api/reports/readings",requireAuth,async(req,res,next)=>{
    [from,to],
   );
   const incidents=await pool.query(
-   `SELECT pond_id,'temperature' AS parameter,temperature AS value,recorded_at FROM water_quality_readings
-      WHERE recorded_at>=? AND recorded_at<? AND temperature IS NOT NULL AND (temperature<26 OR temperature>32)
-    UNION ALL
-    SELECT pond_id,'ph' AS parameter,ph_level AS value,recorded_at FROM water_quality_readings
-      WHERE recorded_at>=? AND recorded_at<? AND ph_level IS NOT NULL AND (ph_level<7.5 OR ph_level>8.5)
-    UNION ALL
-    SELECT pond_id,'dissolved_oxygen' AS parameter,dissolved_oxygen AS value,recorded_at FROM water_quality_readings
-      WHERE recorded_at>=? AND recorded_at<? AND dissolved_oxygen IS NOT NULL AND dissolved_oxygen<5
-    UNION ALL
-    SELECT pond_id,'salinity' AS parameter,salinity AS value,recorded_at FROM water_quality_readings
-      WHERE recorded_at>=? AND recorded_at<? AND salinity IS NOT NULL AND (salinity<10 OR salinity>25)
+   `SELECT pond_id,temperature,ph_level,dissolved_oxygen,salinity,recorded_at
+    FROM water_quality_readings
+    WHERE recorded_at>=? AND recorded_at<?
+      AND (
+       (temperature IS NOT NULL AND (temperature<=26 OR temperature>=29))
+       OR (ph_level IS NOT NULL AND (ph_level<=6.6 OR ph_level>=8.4))
+       OR (dissolved_oxygen IS NOT NULL AND (dissolved_oxygen<=6 OR dissolved_oxygen>=11))
+       OR (salinity IS NOT NULL AND (salinity<=11 OR salinity>=24))
+      )
     ORDER BY recorded_at`,
-   [from,to,from,to,from,to,from,to],
+   [from,to],
   );
   const numeric=(value)=>value==null?null:Number(value);
   const metric=(row,key)=>({
@@ -1077,8 +1075,12 @@ app.get("/api/reports/readings",requireAuth,async(req,res,next)=>{
    })),
    incidents:incidents.rows.map(row=>({
     pondId:String(row.pond_id),
-    parameter:row.parameter,
-    value:Number(row.value),
+    values:{
+     temperature:numeric(row.temperature),
+     phLevel:numeric(row.ph_level),
+     dissolvedOxygen:numeric(row.dissolved_oxygen),
+     salinity:numeric(row.salinity),
+    },
     recordedAt:new Date(row.recorded_at).toISOString(),
    })),
   });
