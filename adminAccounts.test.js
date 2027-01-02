@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  assertSuperadminCreationAllowed,
+  disableActiveSuperadmins,
   assertBfarAdminActivationAvailable,
   disableActiveBfarAdmins,
   purgeExpiredReplacedBfarAdmins,
@@ -26,14 +26,35 @@ function createClient({
   };
 }
 
-test("prevents creating another superadmin account", async () => {
+test("requires confirmation before disabling the active Superadmin", async () => {
   const client = createClient();
 
   await assert.rejects(
-    assertSuperadminCreationAllowed(client, 7),
-    { status: 409, message: /superadmin account already exists/i },
+    disableActiveSuperadmins(client, {
+      actorAccountId: 7,
+      confirmed: false,
+      audit: async () => {},
+    }),
+    { status: 409, message: /confirm replacement/i },
   );
-  assert.equal(client.queries.some((sql) => sql.includes("role='super_admin'")), true);
+  assert.equal(client.queries.some((sql) => sql.startsWith("UPDATE accounts")), false);
+});
+
+test("disables and audits the active Superadmin after confirmation", async () => {
+  const client = createClient({ superadmins: [{ account_id: 7 }] });
+  const audit = async (...args) => {
+    assert.equal(args[0], 7);
+    assert.equal(args[1], "superadmin_replaced");
+    assert.match(args[2], /#7/);
+    assert.equal(args[3], client);
+  };
+
+  await disableActiveSuperadmins(client, { actorAccountId: 7, confirmed: true, audit });
+
+  assert.equal(
+    client.queries.includes("UPDATE accounts SET status='disabled' WHERE role='super_admin' AND status='active'"),
+    true,
+  );
 });
 
 test("requires confirmation before disabling the active BFAR Admin", async () => {

@@ -4,15 +4,24 @@ function httpError(status, message) {
   return error;
 }
 
-export async function assertSuperadminCreationAllowed(client, actorAccountId) {
+export async function disableActiveSuperadmins(client, { actorAccountId, confirmed, audit }) {
   await lockActiveSuperadmins(client, actorAccountId);
 
-  const { rows: superadmins } = await client.query(
-    "SELECT account_id FROM accounts WHERE role='super_admin' ORDER BY account_id FOR UPDATE",
+  const { rows: activeSuperadmins } = await client.query(
+    "SELECT account_id FROM accounts WHERE role='super_admin' AND status='active' ORDER BY account_id FOR UPDATE",
   );
-  if (superadmins.length > 0) {
-    throw httpError(409, "A superadmin account already exists. Edit it through User Management instead.");
+  if (activeSuperadmins.length > 0 && !confirmed) {
+    throw httpError(409, "Confirm replacement of the active Superadmin account.");
   }
+  if (activeSuperadmins.length === 0) return;
+
+  await client.query("UPDATE accounts SET status='disabled' WHERE role='super_admin' AND status='active'");
+  await audit(
+    actorAccountId,
+    "superadmin_replaced",
+    `Disabled active Superadmin account(s) ${activeSuperadmins.map(({ account_id }) => `#${account_id}`).join(", ")} as part of a Superadmin replacement.`,
+    client,
+  );
 }
 
 async function lockActiveSuperadmins(client, actorAccountId) {

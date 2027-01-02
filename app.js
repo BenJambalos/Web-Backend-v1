@@ -8,9 +8,9 @@ import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 import { pool, withTransaction } from "./db.js";
 import {
-  assertSuperadminCreationAllowed,
   assertBfarAdminActivationAvailable,
   disableActiveBfarAdmins,
+  disableActiveSuperadmins,
 } from "./adminAccounts.js";
 import { approvePendingAccount, deleteRejectedAccount } from "./accountApprovals.js";
 import { auditValuesEqual, formatAuditChanges } from "./auditDescriptions.js";
@@ -312,8 +312,12 @@ app.post("/api/users",requireAuth,requireSuperadmin,async(req,res,next)=>{
   const role=({ "Superadmin":"super_admin","BFAR Admin":"admin","Farm Owner":"farm_owner",super_admin:"super_admin",admin:"admin",farm_owner:"farm_owner"})[req.body.role]||"farm_owner";
   const status=({Active:"active",Pending:"pending",Inactive:"disabled",Rejected:"rejected",active:"active",pending:"pending",disabled:"disabled",rejected:"rejected"})[req.body.status]||"active";
   const id=await withTransaction(async c=>{
-   if(role==="super_admin"){
-    await assertSuperadminCreationAllowed(c,req.account.account_id);
+   if(role==="super_admin"&&status==="active"){
+    await disableActiveSuperadmins(c,{
+     actorAccountId:req.account.account_id,
+     confirmed:req.body.replaceActiveSuperadmin===true,
+     audit,
+    });
    }
    if(role==="admin"&&status==="active"){
     await disableActiveBfarAdmins(c,{
